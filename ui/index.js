@@ -153,10 +153,38 @@ function heatNote(h) {
   return h.tempState === 'warn' ? 'Warm' : h.tempState === 'err' ? 'Hot' : 'Normal';
 }
 
-function primaryDisk(h) {
-  const d = (h.disks || []).filter((x) => fin(x.total) && !x.remote);
-  return d.find((x) => x.mount === '/') && d.length === 1 ? d[0]
-    : d.sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0))[0] || null;
+/* The collapsed card's storage tile: the machine's whole local storage, not one
+   disk. Each device is counted once (bind mounts and a second mount of the
+   same device would otherwise add up twice); network mounts are named apart.
+   The colour and the warning still follow the fullest disk, since a full
+   /home is a problem even when the total has room. */
+function storage(h) {
+  const seen = new Set();
+  const local = [];
+  const all = (h.disks || []).filter((x) => fin(x.total) && !x.remote);
+  const mounts = all.map((x) => x.mount).filter(Boolean);
+  const under = (m) => mounts.some((p) => p !== m && (p === '/' ? m.startsWith('/') : m.startsWith(`${p}/`)));
+  for (const x of all) {
+    const m = x.mount || '';
+    if (m.startsWith('/boot')) continue;                 // a small partition of the system disk
+    // An encrypted or loop volume mounted inside another disk is a file on that disk
+    // (rep's vaults): already counted there. LVM-style top-level mounts are kept.
+    if (/^\/dev\/(mapper|loop)/.test(x.device || '') && under(m) && !/^\/(home|var|srv|opt|data)$/.test(m)) continue;
+    const k = x.device || x.label || m;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    local.push(x);
+  }
+  if (!local.length) return null;
+  // Disks, not filesystems: sda1 + sda2 are one disk, nvme0n1p2 is nvme0n1.
+  const drives = new Set(local.map((x) => (x.device || x.mount).replace(/^\/dev\//, '').replace(/(nvme\d+n\d+|mmcblk\d+)p\d+$/, '$1').replace(/^(sd[a-z]+|vd[a-z]+|hd[a-z]+)\d+$/, '$1')));
+  const used = local.reduce((a, x) => a + (fin(x.used) ? x.used : 0), 0);
+  const total = local.reduce((a, x) => a + x.total, 0);
+  const free = local.reduce((a, x) => a + (fin(x.free) ? x.free : Math.max(0, x.total - (x.used || 0))), 0);
+  const pctOf = (x) => (fin(x.pct) ? x.pct : fin(x.used) ? (x.used / x.total) * 100 : 0);
+  const worst = local.slice().sort((a, b) => pctOf(b) - pctOf(a))[0];
+  const network = (h.disks || []).filter((x) => x.remote && fin(x.total));
+  return { local, drives: drives.size, used, total, free, pct: total ? (used / total) * 100 : 0, worst, worstPct: pctOf(worst), network };
 }
 
 function cells(h) {
@@ -174,12 +202,20 @@ function cells(h) {
     zram?.total ? `zram ${Math.round((zram.used / zram.total) * 100)}%` : null,
   ].filter(Boolean).join(' · ');
 
-  const d = primaryDisk(h);
-  const ds = d ? size(d.used, d.total) : null;
-  const free = d && fin(d.free) ? (d.free >= 1024 ** 4 ? `${(d.free / 1024 ** 4).toFixed(2)} TB free` : `${Math.round(gb(d.free))} GB free`) : null;
-  const diskNote = d ? [free, d.model ? d.model.replace(/\s+\d+\s?(GB|TB)$/i, '') : null].filter(Boolean).join(' · ') : '';
-  const diskName = d && d.mount && d.mount !== '/' ? d.mount.split('/').filter(Boolean).pop() : null;
-  const moreDisks = (h.disks || []).length > 1 ? ` · +${h.disks.length - 1}` : '';
+  const st = storage(h);
+  const ds = st ? size(st.used, st.total) : null;
+  const tbgb = (b) => (b >= 1024 ** 4 ? `${(b / 1024 ** 4).toFixed(2)} TB` : `${Math.round(gb(b))} GB`);
+  const one = st && st.local.length === 1 ? st.local[0] : null;
+  const worstName = st && st.worst ? (st.worst.mount && st.worst.mount !== '/' ? st.worst.mount.split('/').filter(Boolean).pop() : 'system') : null;
+  const diskWarn = L.diskPct || 90;
+  const diskCrit = L.diskCritPct || 96;
+  const diskState = st ? (st.worstPct >= diskCrit ? 'err' : st.worstPct >= diskWarn ? 'warn' : null) : null;
+  const diskNote = st ? [
+    `${tbgb(st.free)} free`,
+    one ? (one.model ? one.model.replace(/\s+\d+\s?(GB|TB)$/i, '') : null) : st.drives > 1 ? `${st.drives} disks` : null,
+    !one && diskState ? `${worstName} ${Math.round(st.worstPct)}% full` : null,
+    st.network.length ? `+${tbgb(st.network.reduce((a, x) => a + x.total, 0))} network` : null,
+  ].filter(Boolean).join(' · ') : '';
 
   const g = h.gpu;
   const gName = g?.model ? g.model.replace(/^(NVIDIA |Intel\(R\) )/, '').replace(/ Laptop GPU$/, '').replace('GeForce ', '') : null;
@@ -196,7 +232,7 @@ function cells(h) {
         : '<div class="hm-none">Not exposed by this host</div>',
       note: fin(temp) ? heatNote(h) : '' },
     { l: 'Memory', v: m.v, u: m.u, viz: fin(mem.pct) ? bar(mem.pct, pctState(mem.pct)) : '', note: memNote },
-    { l: diskName ? `Disk · ${diskName}` : 'Disk', v: ds ? ds.v : '—', u: ds ? ds.u : '', viz: d ? bar(d.pct, d.pct >= (L.diskCritPct || 96) ? 'err' : d.pct >= (L.diskPct || 90) ? 'warn' : null) : '', note: d ? `${diskNote}${moreDisks}` : '' },
+    { l: 'Storage', v: ds ? ds.v : '—', u: ds ? ds.u : '', viz: st ? bar(st.pct, diskState) : '', note: diskNote },
     { l: g ? `GPU · ${gName || 'GPU'}` : 'GPU', v: g && fin(g.pct) ? String(rnd(g.pct)) : '—', u: g && fin(g.pct) ? '%' : '',
       viz: g && fin(g.pct) ? bar(g.pct, h.gpuTempState === 'err' ? 'err' : null) : `<div class="hm-none">${g ? 'No utilisation reported' : 'None'}</div>`, note: gNote },
   ];
