@@ -262,7 +262,8 @@ function actBtn(act, h, dev, label, icon, up) {
 function hostCard(h, i) {
   const w = ways(h);
   const state = hostState(h);
-  const osTag = w.os ? tag(w.os === 'windows' ? 'Windows' : 'Linux') : (h.tag ? tag(h.tag) : '');
+  // OS tag only for dual-boot machines (loq); everything else shows its role tag (e.g. Home server)
+  const osTag = w.os && (w.boot || w.os === 'windows') ? tag(w.os === 'windows' ? 'Windows' : 'Linux') : (h.tag ? tag(h.tag) : '');
   const stateTag = h.away
     ? tag(h.stateText)
     : tag(h.stateText, state === 'ok' ? 'ok' : state);
