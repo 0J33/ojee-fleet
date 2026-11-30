@@ -59,7 +59,7 @@
       "tag": "Home server",
       "icon": "i-server",
       "role": "Old HP Pavilion laptop · lid closed, always on · runs the console",
-      "hostname": "ojee-hp-zorin",
+      "hostname": "ojee-pavilion-zorin",
       "kind": "local",
       "enabled": true,
       "remote": [
