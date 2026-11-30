@@ -45,7 +45,7 @@ So a new machine is an **adapter**, about a hundred lines, and nothing else in t
 ```
 src/adapters/teg.js      disinteg   — Flask dashboard API, shared bearer
 src/adapters/loq.js      loq        — ojee-loq, /proc + RAPL + nvidia-smi
-src/adapters/local.js    hp         — this host: /proc, /sys, docker.sock
+src/adapters/local.js    pavilion   — this host: /proc, /sys, docker.sock
 src/adapters/agent.js    (spare)    — ojee-agent, for a box that runs one
 ```
 

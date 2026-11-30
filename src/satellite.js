@@ -1,11 +1,11 @@
 /**
  * fleet satellite — the `local` adapter, run on another machine.
  *
- * Fleet reads the HP box it runs on directly (adapters/local.js: /proc, /sys,
+ * Fleet reads the machine it runs on (pavilion) directly (adapters/local.js: /proc, /sys,
  * nvidia-smi, the Docker socket). A machine that has no dashboard of its own
  * runs this instead: the very same reading, served over the tailnet, and the
  * fleet adapter `satellite` fetches it. So the laptop is measured exactly the
- * way the HP box is, by the same code, and there is no second sampler whose
+ * way pavilion is, by the same code, and there is no second sampler whose
  * numbers mean something slightly different.
  *
  *   SATELLITE_TOKEN   required; the bearer fleet sends (HOST_<ID>_TOKEN there)

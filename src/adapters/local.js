@@ -1,7 +1,7 @@
 /**
  * The machine this module is running on.
  *
- * Fleet runs on the HP box, so asking another service on the same host what
+ * Fleet runs on pavilion, so asking another service on the same host what
  * that host is doing is a round trip to learn something we can read directly.
  * This adapter reads `/proc`, `/sys` and the Docker socket instead — which is
  * also what lets the agent module stop being a monitoring tool and go back to
@@ -48,7 +48,7 @@ const readOr = async (p, fallback = null) => read(p).catch(() => fallback);
 /**
  * A laptop's battery, from /sys/class/power_supply: charge, what it is doing,
  * the watts going in or out, and health (full charge now against new). Null
- * on a machine with none (the HP box), which is the truth there.
+ * on a machine with none (pavilion), which is the truth there.
  */
 async function battery() {
   const base = `${HOST_ROOT}/sys/class/power_supply`;
@@ -79,7 +79,7 @@ async function battery() {
 /**
  * A laptop's lid, from ACPI: 'open', 'closed' or null (no lid, or not
  * exposed). /proc/acpi is not namespaced, so a container reads the host's.
- * Informational only — HP runs with its lid shut on purpose.
+ * Informational only — pavilion runs with its lid shut on purpose.
  */
 async function lid() {
   for (const root of [...new Set([`${HOST_ROOT}/proc`, '/proc'])]) {

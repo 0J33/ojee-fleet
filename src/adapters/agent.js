@@ -1,5 +1,5 @@
 /**
- * ojee-agent — the Node module on the HP box.
+ * ojee-agent — the Node module on pavilion.
  *
  * It reports the host through systeminformation plus a few reads of /host,
  * and its services are docker containers rather than systemd units. Both

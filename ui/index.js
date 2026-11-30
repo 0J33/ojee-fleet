@@ -234,10 +234,10 @@ function hostCard(h, i) {
   const sub = [
     `<span>${esc(h.role || '')}${h.os ? ` · ${esc(h.os)}` : ''}</span>`,
     h.online && up ? `<span class="m">up ${up}</span>` : '',
-    // Round trip from HP, only when it says something (a machine on the home
+    // Round trip from pavilion, only when it says something (a machine on the home
     // network answers in a few ms). Coloured on the host's own baseline:
     // ~220 ms is disinteg's normal (Canada), so it reads as plain text there.
-    fin(h.latencyMs) && h.latencyMs >= 20 ? `<span class="m fl-lat"${h.latencyState && h.latencyState !== 'ok' ? ` style="--c:${col(h.latencyState)}"` : ''} title="Round trip from HP${h.latencyState === 'ok' ? ' · normal for this machine' : ''}">${rnd(h.latencyMs)} ms from HP</span>` : '',
+    fin(h.latencyMs) && h.latencyMs >= 20 ? `<span class="m fl-lat"${h.latencyState && h.latencyState !== 'ok' ? ` style="--c:${col(h.latencyState)}"` : ''} title="Round trip from pavilion${h.latencyState === 'ok' ? ' · normal for this machine' : ''}">${rnd(h.latencyMs)} ms from pavilion</span>` : '',
     !h.online && h.lastSeen ? `<span class="m">last seen ${ago(h.lastSeen)}</span>` : '',
     w.locked === true ? `<span class="fl-lock">${ic('i-lock')}Locked</span>` : w.locked === false ? `<span class="fl-lock">${ic('i-unlock')}Unlocked</span>` : '',
   ].filter(Boolean).join('');
@@ -303,7 +303,7 @@ function hostDetails(h) {
     ${kv('CPU', esc(h.cpu?.model || '—'))}${kv('OS', esc(h.os || '—'))}${kv('Hostname', esc(h.hostname || ''))}
     ${kv('Sampled', esc(ago(h.at)))}${kv('Read by', esc(h.kind))}
     ${h.net ? kv('Network', `<span class="m">↓ ${fmtB(h.net.rx)}/s · ↑ ${fmtB(h.net.tx)}/s</span>`) : ''}
-    ${fin(h.latencyMs) ? kv('Round trip', `<span class="m">${rnd(h.latencyMs)} ms</span> from HP${h.latencyState === 'ok' && h.latencyMs >= 100 ? ' · normal for this machine' : ''}`) : ''}
+    ${fin(h.latencyMs) ? kv('Round trip', `<span class="m">${rnd(h.latencyMs)} ms</span> from pavilion${h.latencyState === 'ok' && h.latencyMs >= 100 ? ' · normal for this machine' : ''}`) : ''}
     ${h.lid ? kv('Lid', esc(h.lid)) : ''}
     ${h.battery ? kv('Battery', `<span class="m">${h.battery.pct}%</span> ${esc(h.battery.state || '')}${fin(h.battery.health) ? ` · health ${h.battery.health}%` : ''}${fin(h.battery.watts) ? ` · ${h.battery.watts} W` : ''}`) : ''}
     ${(h.links || []).length ? kv('Links', h.links.map((l) => `<a class="fl-link" href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}${ic('i-external')}</a>`).join(' ')) : ''}

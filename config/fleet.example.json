@@ -54,16 +54,34 @@
       }
     },
     {
-      "id": "hp",
-      "name": "HP",
+      "id": "pavilion",
+      "name": "pavilion",
       "tag": "Home server",
       "icon": "i-server",
-      "role": "Old HP laptop · lid closed, always on · runs the console",
+      "role": "Old HP Pavilion laptop · lid closed, always on · runs the console",
       "hostname": "ojee-hp-zorin",
       "kind": "local",
       "enabled": true,
       "remote": [
-        "hp"
+        "pavilion"
+      ],
+      "mute": [
+        "cpu-throttle",
+        "battery"
+      ]
+    },
+    {
+      "id": "prodesk",
+      "name": "prodesk",
+      "tag": "Home server",
+      "icon": "i-server",
+      "role": "HP ProDesk 600 G2 · always-on headless home server · same LAN as pavilion",
+      "hostname": "ojee-prodesk-ubuntu",
+      "kind": "satellite",
+      "origin": "http://100.91.7.12:8303",
+      "enabled": true,
+      "remote": [
+        "prodesk"
       ],
       "mute": [
         "cpu-throttle",
