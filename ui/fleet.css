@@ -128,3 +128,9 @@
 /* in the shell's header */
 .fl-hacts{display:flex;align-items:center;gap:8px}
 .fl-hacts .fl-live{display:inline-flex;align-items:center;gap:6px}
+
+/* Games (teg hosts) */
+.fl-game { padding: 4px 0 8px; border-bottom: 1px solid var(--line, rgba(127,127,127,.15)); }
+.fl-game:last-child { border-bottom: 0; }
+.fl-game-btns { margin-top: 6px; align-items: center; flex-wrap: wrap; }
+.fl-game-btns select.input { width: auto; min-width: 12rem; }

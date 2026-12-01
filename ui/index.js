@@ -27,7 +27,9 @@ const S = {
   live: false,
   confirm: null,            // host id with an armed "reboot to other OS"
   rebooting: {},            // host id -> { to, until }
-  restarting: {},           // `${host}:${svc}` -> 'armed' | 'busy'
+  restarting: {},
+  gameBusy: {},             // `${host}:${game}:${action}` -> 'armed' | 'busy'
+  gamePack: {},             // host -> pack chosen in the Minecraft switch list           // `${host}:${svc}` -> 'armed' | 'busy'
   open: {},                 // host id -> services expanded by hand
   win: (() => { try { return localStorage.getItem('fl-win') === '24h' ? '24h' : '2h'; } catch { return '2h'; } })(), // chart window: '2h' | '24h'
   long: {},                 // host id -> { at, points } for 24h
@@ -258,6 +260,83 @@ function actBtn(act, h, dev, label, icon, up) {
     ${off ? 'aria-disabled="true"' : ''} title="${esc(off ? `${dev.name} is not answering` : `${label} · ${dev.name}`)}">${ic(icon)}${label}</button>`;
 }
 
+/* ── game servers (fleet src/games.js) ─────────────────────────────────── */
+
+const playersText = (p) => (!p ? null : `${p.online}${fin(p.max) ? `/${p.max}` : ''} playing${p.names?.length ? `: ${p.names.join(', ')}` : ''}`);
+
+/** One line on the card: what is running right now. */
+function gamesLine(h) {
+  const on = (h.games || []).filter((g) => g.running);
+  if (!h.online || !on.length) return '';
+  return `<span class="m">${ic('i-play')}${esc(on.map((g) => `${g.id === 'minecraft' && g.detail ? `Minecraft: ${g.detail}` : g.name}${g.players ? ` (${g.players.online})` : ''}`).join(' · '))}</span>`;
+}
+
+function gameBtn(h, g, action, label, extra = '') {
+  const key = `${h.id}:${g.id}:${action}`;
+  const st = S.gameBusy[key];
+  return `<button class="btn sm${action === 'stop' ? ' danger' : ''}" data-act="game" data-host="${esc(h.id)}" data-game="${esc(g.id)}" data-action="${esc(action)}" ${extra}
+    ${st === 'busy' ? 'aria-busy="true"' : ''}>${st === 'armed' ? `Tap again to ${esc(label.toLowerCase())}` : st === 'busy' ? 'Working…' : esc(label)}</button>`;
+}
+
+function gamesDetails(h) {
+  const games = h.games || [];
+  if (!games.length) return '';
+  const row = (g) => {
+    const facts = [
+      g.running ? (g.state === 'running' || g.state === 'online' ? 'running' : g.state) : g.state === 'unknown' ? 'not answering' : 'stopped',
+      g.detail && !(g.id === 'minecraft' && !g.running) ? g.detail : null,
+      g.version && g.id === 'minecraft' ? g.version : null,
+      g.running ? playersText(g.players) || (g.id === 'factorio' ? 'players unknown' : null) : null,
+      g.running && fin(g.memory) ? fmtB(g.memory) : null,
+      g.running && fmtUp(g.uptime) ? `up ${fmtUp(g.uptime)}` : null,
+      g.target ? `switching to ${g.target}` : null,
+    ].filter(Boolean);
+    let btns = '';
+    if (h.online && g.reachable !== false) {
+      if (g.id === 'minecraft') {
+        const pick = S.gamePack[h.id] || (g.packs || []).find((p) => p.id !== g.pack)?.id || '';
+        btns = `<select class="input sm" data-gamepack="${esc(h.id)}" aria-label="Modpack">${(g.packs || []).map((p) => `<option value="${esc(p.id)}"${p.id === pick ? ' selected' : ''}>${esc(p.name)} ${esc(p.version || '')}${p.id === g.pack && g.running ? ' (running)' : ''}</option>`).join('')}</select>
+          ${gameBtn(h, g, 'switch', g.running ? 'Switch' : 'Start')}${g.running ? gameBtn(h, g, 'restart', 'Restart') + gameBtn(h, g, 'stop', 'Stop') : ''}`;
+      } else {
+        btns = g.running ? gameBtn(h, g, 'restart', 'Restart') + gameBtn(h, g, 'stop', 'Stop') : gameBtn(h, g, 'start', 'Start');
+      }
+    }
+    return `<div class="fl-game">
+      <div class="fl-svc${g.running ? '' : ' bad'}"><span class="dot ${g.running ? 'ok' : ''}"></span><span class="fl-svc-n">${esc(g.name)}</span>
+        <span class="fl-svc-d m">${esc(facts.join(' · '))}</span><span></span><span></span></div>
+      ${g.address ? `<div class="fl-fs-meta">${esc(g.address)}</div>` : ''}
+      ${btns ? `<div class="btns fl-game-btns">${btns}</div>` : ''}</div>`;
+  };
+  const on = games.filter((g) => g.running).length;
+  return `<div class="fl-det-sec"><h3>Games <span class="m">${on ? `${on} of ${games.length} running` : 'none running'} · Minecraft runs one pack at a time</span></h3>${games.map(row).join('')}</div>`;
+}
+
+async function gameAction(hostId, game, action) {
+  const key = `${hostId}:${game}:${action}`;
+  if (S.gameBusy[key] !== 'armed') {
+    S.gameBusy[key] = 'armed';
+    render();
+    setTimeout(() => { if (S.gameBusy[key] === 'armed') { delete S.gameBusy[key]; render(); } }, 4000);
+    return;
+  }
+  const h = S.data.hosts.find((x) => x.id === hostId);
+  const g = (h?.games || []).find((x) => x.id === game);
+  const pack = game === 'minecraft' && action === 'switch'
+    ? (S.gamePack[hostId] || (g?.packs || []).find((p) => p.id !== g.pack)?.id) : undefined;
+  S.gameBusy[key] = 'busy';
+  render();
+  try {
+    const r = await ctx.api(`/hosts/${encodeURIComponent(hostId)}/games/${encodeURIComponent(game)}`, { method: 'POST', body: JSON.stringify({ confirm: true, action, pack }) });
+    const packName = pack ? (g?.packs || []).find((p) => p.id === pack)?.name || pack : '';
+    ctx.toast('ok', `${g?.name || game}: ${action}${packName ? ` to ${packName}` : ''}`, r?.message || 'Sent. It can take a few minutes.');
+  } catch (e) {
+    ctx.toast('err', `Could not ${action} ${g?.name || game}`, e.message);
+  } finally {
+    delete S.gameBusy[key];
+    render();
+  }
+}
+
 /* ── render ───────────────────────────────────────────────────────────── */
 
 /** Console HA (fleet src/ha.js): does this node serve the console right now? */
@@ -319,6 +398,7 @@ function hostCard(h, i) {
     // ~220 ms is disinteg's normal (Canada), so it reads as plain text there.
     fin(h.latencyMs) && h.latencyMs >= 20 ? `<span class="m fl-lat"${h.latencyState && h.latencyState !== 'ok' ? ` style="--c:${col(h.latencyState)}"` : ''} title="Round trip from pavilion${h.latencyState === 'ok' ? ' · normal for this machine' : ''}">${rnd(h.latencyMs)} ms from pavilion</span>` : '',
     !h.online && h.lastSeen ? `<span class="m">last seen ${ago(h.lastSeen)}</span>` : '',
+    gamesLine(h),
     w.locked === true ? `<span class="fl-lock">${ic('i-lock')}Locked</span>` : w.locked === false ? `<span class="fl-lock">${ic('i-unlock')}Unlocked</span>` : '',
   ].filter(Boolean).join('');
 
@@ -417,7 +497,7 @@ function hostDetails(h) {
   return `<div class="fl-det">
     <div class="fl-det-grid"><div class="fl-det-sec"><h3>About</h3>${facts}${muted}</div>
       <div class="fl-det-sec"><h3>Storage</h3>${fs || '<div class="fl-fs-meta">This host does not report storage.</div>'}${drives}${gpus ? `<h3>Graphics</h3>${gpus}` : ''}</div></div>
-    ${haDetails(h)}${checksDetails(h)}${pend}${procs}${logs}</div>`;
+    ${gamesDetails(h)}${haDetails(h)}${checksDetails(h)}${pend}${procs}${logs}</div>`;
 }
 
 function svcGroup(h) {
@@ -679,6 +759,8 @@ async function loadLog(hostId, unit) {
 }
 
 function onInput(e) {
+  const gp = e.target.closest?.('[data-gamepack]');
+  if (gp) { S.gamePack[gp.dataset.gamepack] = gp.value; return; }
   const q = e.target.closest?.('[data-procq]');
   if (!q) return;
   const id = q.dataset.procq;
@@ -725,6 +807,7 @@ function onClick(e) {
   if (act === 'cancel') { S.confirm = null; render(); return; }
   if (act === 'boot-go') { boot(host); return; }
   if (act === 'restart') { restart(host, b.dataset.svc); return; }
+  if (act === 'game') { gameAction(host, b.dataset.game, b.dataset.action); return; }
   if (act === 'det') {
     S.det[host] = !S.det[host];
     const h = S.data.hosts.find((x) => x.id === host);

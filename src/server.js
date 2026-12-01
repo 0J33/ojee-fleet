@@ -27,6 +27,7 @@ import { ADAPTERS, Poller } from './poller.js';
 import { Notifier } from './notify.js';
 import { HistoryStore } from './history.js';
 import { RemoteLink } from './remote.js';
+import { control as gameControl } from './games.js';
 import {
   buildSummary, decorate, ALERT_KINDS_MANIFEST, NOTIFICATION_KINDS, applyPrefs,
 } from './summary.js';
@@ -313,6 +314,20 @@ app.post('/api/hosts/:id/action', async (req, res) => {
     return res.status(upstream.status).json(body);
   } catch (e) {
     return res.status(502).json({ error: e.message });
+  }
+});
+
+/* Game servers on a teg host (src/games.js): only the actions GAME_ACTIONS lists. */
+app.post('/api/hosts/:id/games/:game', async (req, res) => {
+  const host = config.hosts.find((h) => h.id === req.params.id);
+  if (!host?.games || host.kind !== 'teg') return res.status(404).json({ error: 'no game servers on this host' });
+  if (req.body?.confirm !== true) return res.status(400).json({ error: 'confirm: true is required' });
+  try {
+    const out = await gameControl(host, String(req.params.game), String(req.body?.action || ''), req.body?.pack ? String(req.body.pack) : null);
+    poller.probeOne(host).catch(() => {});
+    return res.json({ ok: true, message: out.message || null });
+  } catch (e) {
+    return res.status(e.status && e.status < 500 ? e.status : 502).json({ error: e.message });
   }
 });
 

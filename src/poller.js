@@ -19,6 +19,7 @@
  *     timeout, not one timeout per host.
  */
 
+import { gamesFor } from './games.js';
 import { EventEmitter } from 'node:events';
 import {
   HYSTERESIS, HYSTERESIS_BY_KIND, alertKey, applyMutes, deriveAlerts, limitsFor, serviceMuted, worst,
@@ -167,6 +168,11 @@ export class Poller extends EventEmitter {
       } catch (e) {
         next = { ...prev, online: false, error: e.message || String(e), at: this.now() };
       }
+    }
+
+    // Game servers (src/games.js), on a teg host whose config has a `games` block.
+    if (host.games && host.kind === 'teg' && next.online) {
+      next.games = await (this.fetchGames || gamesFor)(host);
     }
 
     // Console HA (src/ha.js): which node serves the console, and on the standby node the
