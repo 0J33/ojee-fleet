@@ -43,6 +43,37 @@ let prev = { cpu: null, net: null, at: 0 };
 const read = async (p) => fsp.readFile(p, 'utf8');
 const readOr = async (p, fallback = null) => read(p).catch(() => fallback);
 
+/* ── pressure (PSI) ────────────────────────────────────────────────────── */
+
+/**
+ * /proc/pressure: the share of the last minute in which some task was stalled waiting on the CPU,
+ * memory or I/O. Not namespaced, so inside a container it is the host's. This is what shows a
+ * saturated disk that CPU% and load hide: pavilion's HDD held I/O pressure near 90% while the
+ * CPU sat 60% idle (2026-11-30). Null on a kernel without PSI.
+ */
+export function parsePressure(text) {
+  const out = {};
+  for (const line of String(text || '').split('\n')) {
+    const m = line.match(/^(some|full)\s+avg10=([\d.]+)\s+avg60=([\d.]+)\s+avg300=([\d.]+)/);
+    if (m) out[m[1]] = { avg10: Number(m[2]), avg60: Number(m[3]), avg300: Number(m[4]) };
+  }
+  return out.some ? out : null;
+}
+
+async function pressure() {
+  const [cpu, memory, io] = await Promise.all(['cpu', 'memory', 'io'].map((k) => readOr(`/proc/pressure/${k}`, '')));
+  const c = parsePressure(cpu); const m = parsePressure(memory); const i = parsePressure(io);
+  if (!c && !m && !i) return null;
+  return {
+    cpu: c?.some?.avg60 ?? null,
+    mem: m?.some?.avg60 ?? null,
+    memFull: m?.full?.avg60 ?? null,
+    io: i?.some?.avg60 ?? null,
+    ioFull: i?.full?.avg60 ?? null,
+    io5m: i?.some?.avg300 ?? null,
+  };
+}
+
 /* ── battery ───────────────────────────────────────────────────────────── */
 
 /**
@@ -546,7 +577,7 @@ export async function probe(host) {
       physicalDisks(),
       battery(),
     ]);
-    const [fanList, swapsRaw, lidState] = await Promise.all([fans(), readOr('/proc/swaps', ''), lid()]);
+    const [fanList, swapsRaw, lidState, psi] = await Promise.all([fans(), readOr('/proc/swaps', ''), lid(), pressure()]);
     const storage = joinStorage(fsList, drives);
 
     const now = Date.now();
@@ -605,6 +636,7 @@ export async function probe(host) {
       mem,
       swap,
       zram,
+      pressure: psi,
       fans: fanList,
       top,
       gpu: g,

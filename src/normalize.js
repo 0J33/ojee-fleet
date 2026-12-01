@@ -58,6 +58,12 @@ export const LIMITS = {
   memPct: 93,
   swapPct: 60,           // swap in real use means something is over-committed
   batteryPct: 15,
+  // Pressure (PSI, % of the last minute some task was stalled). Alerts must hold for
+  // pressureHoldMs: a build or a backup stalls I/O for a few minutes and that is fine; a disk that
+  // is saturated for a quarter of an hour is slowing everything on the machine.
+  ioPressurePct: 50,
+  memPressurePct: 20,
+  pressureHoldMs: 15 * 60_000,
   staleMs: 120_000,      // a sample this old is not a live reading
   // Round trip from the console's server (pavilion) to the machine, as Remote
   // measures it. Colour only, never an alert: a machine on the same network
@@ -101,6 +107,8 @@ export const HYSTERESIS_BY_KIND = {
   'cpu-temp': { ms: LIMITS.heatHoldMs },
   'cpu-temp-critical': { ms: LIMITS.heatHoldMs },
   'gpu-temp': { ms: LIMITS.heatHoldMs },
+  'io-pressure': { ms: LIMITS.pressureHoldMs },
+  'mem-pressure': { ms: LIMITS.pressureHoldMs },
 };
 
 /** A host's effective limits: the defaults, then its config's `limits`. */
@@ -147,6 +155,12 @@ export const ALERT_KINDS = {
   'service-down': 'a unit or container is not running',
   smart: 'SMART reported something',
   'unit-failed': 'a systemd unit is in the failed state',
+  'io-pressure': 'tasks held waiting on disk I/O',
+  'mem-pressure': 'tasks held waiting on memory',
+  'ha-agent': 'the console HA agent is not answering or is on hold',
+  'ha-unhealthy': 'a console node cannot serve the console',
+  'ha-failover': 'the console is served by the standby node',
+  'ha-no-primary': 'no node is serving the console',
 };
 
 /**
@@ -199,6 +213,14 @@ export function deriveAlerts(h, limits = LIMITS) {
   const swapPct = h.swap ? pct(h.swap.used, h.swap.total) : UNKNOWN;
   if (Number.isFinite(swapPct) && swapPct >= limits.swapPct) {
     add('swap', 'warn', `${h.name} is ${Math.round(swapPct)}% into swap`, 'something is over-committed');
+  }
+
+  const pr = h.pressure;
+  if (pr && Number.isFinite(pr.io) && pr.io >= limits.ioPressurePct) {
+    out.push({ kind: 'io-pressure', severity: 'warn', key: 'io-pressure', text: `${h.name} disk I/O is saturated (${Math.round(pr.io)}% stalled)`, hint: 'everything that touches the disk is waiting on it' });
+  }
+  if (pr && Number.isFinite(pr.mem) && pr.mem >= limits.memPressurePct) {
+    out.push({ kind: 'mem-pressure', severity: 'warn', key: 'mem-pressure', text: `${h.name} is stalling on memory (${Math.round(pr.mem)}%)`, hint: 'reclaim or swap is slowing tasks down' });
   }
 
   const bat = h.battery;

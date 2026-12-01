@@ -30,6 +30,7 @@ import * as loqAdapter from './adapters/loq.js';
 import * as localAdapter from './adapters/local.js';
 import * as satelliteAdapter from './adapters/satellite.js';
 import * as mirrorAdapter from './adapters/mirror.js';
+import { fetchHa, markStandby, haAlerts } from './ha.js';
 
 const ADAPTERS = {
   teg: tegAdapter,
@@ -150,6 +151,15 @@ export class Poller extends EventEmitter {
       }
     }
 
+    // Console HA (src/ha.js): which node serves the console, and on the standby node the
+    // singletons it keeps stopped on purpose are standby, not down.
+    if (host.ha && next.online) {
+      next.ha = await (this.fetchHa || fetchHa)(host.ha, this.now());
+      next.services = markStandby(next.services, next.ha);
+    } else {
+      next.ha = host.ha ? (prev?.ha ?? null) : undefined;
+    }
+
     // How many polls in a row each service has been down, and since when.
     // The alert itself is gated by the same hysteresis as every other one
     // (`confirm()` below); these two fields are what the page shows while it
@@ -230,7 +240,7 @@ export class Poller extends EventEmitter {
     const limits = { ...limitsFor(host), ...this.overrides };
     next.limits = limits;
     const raised = applyMutes(
-      [...(next.alerts || []), ...deriveAlerts(next, limits)],
+      [...(next.alerts || []), ...deriveAlerts(next, limits), ...(next.online ? haAlerts(next.ha, host, next.name) : [])],
       host.mute,
       host.muteServices,
     );

@@ -44,6 +44,14 @@ export const ALERT_KINDS_MANIFEST = [
   { kind: 'fleet.battery', label: 'Battery low', description: 'Battery low and not charging', severity: 'warn', channel: 'inbox',
     thresholds: [{ key: 'batteryPct', label: 'At or below', unit: '%', default: LIMITS.batteryPct }] },
   { kind: 'fleet.stale', label: 'Reading is old', description: 'A machine answers but its numbers stopped moving', severity: 'warn', channel: 'inbox' },
+  { kind: 'fleet.io-pressure', label: 'Disk saturated', description: 'Tasks held waiting on disk I/O (PSI) for a sustained time', severity: 'warn', channel: 'inbox',
+    thresholds: [{ key: 'ioPressurePct', label: 'Stalled', unit: '%', default: LIMITS.ioPressurePct }] },
+  { kind: 'fleet.mem-pressure', label: 'Memory stalls', description: 'Tasks held waiting on memory (PSI) for a sustained time', severity: 'warn', channel: 'inbox',
+    thresholds: [{ key: 'memPressurePct', label: 'Stalled', unit: '%', default: LIMITS.memPressurePct }] },
+  { kind: 'fleet.ha-no-primary', label: 'Console not served', description: 'Neither console node holds the VIP', severity: 'err', channel: 'toast', blocking: true },
+  { kind: 'fleet.ha-failover', label: 'Console failed over', description: 'The standby node is serving the console', severity: 'warn', channel: 'toast' },
+  { kind: 'fleet.ha-unhealthy', label: 'Console node not ready', description: 'A console node cannot serve or take over', severity: 'warn', channel: 'inbox' },
+  { kind: 'fleet.ha-agent', label: 'HA agent', description: 'The console HA agent is not answering, stuck, or on hold', severity: 'warn', channel: 'inbox' },
   { kind: 'fleet.cpu-throttle', label: 'CPU throttled', description: 'The CPU throttled since the last sample', severity: 'warn', channel: 'off' },
 ].map((k) => ({ ...k, threshold: k.thresholds?.[0] || null }));
 
@@ -237,7 +245,8 @@ export function buildSummary(s) {
   const degraded = hosts.filter((h) => h.online && h.status !== 'ok' && h.status !== 'unknown');
   const present = hosts.filter((h) => !h.away);
   // Muted services (stopped on purpose, e.g. odysseus-*) are not counted at all.
-  const services = present.flatMap((h) => h.services || []).filter((x) => !(x.muted && !x.ok));
+  // Standby singletons on the console's standby node (src/ha.js) are not counted either.
+  const services = present.flatMap((h) => h.services || []).filter((x) => !(x.muted && !x.ok) && !x.standby);
   const running = services.filter((x) => x.ok).length;
   const awayNote = away.length ? ` · ${away.map((h) => `${h.name} ${h.stateText === 'On Windows' ? 'on Windows' : 'away'}`).join(', ')}` : '';
 

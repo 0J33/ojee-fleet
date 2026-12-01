@@ -215,6 +215,7 @@ function cells(h) {
     one ? (one.model ? one.model.replace(/\s+\d+\s?(GB|TB)$/i, '') : null) : st.drives > 1 ? `${st.drives} disks` : null,
     !one && diskState ? `${worstName} ${Math.round(st.worstPct)}% full` : null,
     st.network.length ? `+${tbgb(st.network.reduce((a, x) => a + x.total, 0))} network` : null,
+    fin(h.pressure?.io) && h.pressure.io >= 20 ? `I/O ${rnd(h.pressure.io)}% stalled` : null,
   ].filter(Boolean).join(' · ') : '';
 
   const g = h.gpu;
@@ -259,6 +260,33 @@ function actBtn(act, h, dev, label, icon, up) {
 
 /* ── render ───────────────────────────────────────────────────────────── */
 
+/** Console HA (fleet src/ha.js): does this node serve the console right now? */
+function haChip(h) {
+  const a = h.ha;
+  if (!a || !h.online) return '';
+  if (!a.ok) return tag('HA agent silent', 'warn');
+  if (a.serving && a.role === 'leader') return tag('Serving console', 'ok');
+  if (a.role === 'follower' && a.healthy && a.seeded) return tag('Console standby');
+  return tag('Console not ready', 'warn');
+}
+
+function haDetails(h) {
+  const a = h.ha;
+  if (!a) return '';
+  if (!a.ok) return `<div class="fl-det-sec"><h3>Console HA</h3><div class="fl-fs-meta">The HA agent did not answer: ${esc(a.error || 'unknown')}</div></div>`;
+  const kv = (k, v) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`;
+  const singles = Object.entries(a.singletons || {}).map(([k, on]) => `${esc(k)} ${on ? 'running' : 'stopped'}`).join(' · ');
+  return `<div class="fl-det-sec"><h3>Console HA</h3><dl class="fl-kv">
+    ${kv('Role', esc(a.serving ? `${a.role}, holds the VIP` : a.role))}
+    ${kv('Healthy', a.healthy ? 'yes' : `no${!a.stackOk ? ' · console stack not answering' : ''}${!a.linkOk ? ' · link lossy' : ''}`)}
+    ${kv('State synced', a.seeded ? 'yes' : 'not yet: cannot take over')}
+    ${kv('VIP held by', esc(a.primary))}
+    ${singles ? kv('Singletons', singles) : ''}
+    ${(a.pinned || []).length ? kv('Only here', `${esc(a.pinned.join(', '))} <span class="m">· no failover</span>`) : ''}
+    ${a.hold ? kv('Hold', 'on: failover frozen') : ''}
+  </dl></div>`;
+}
+
 function hostCard(h, i) {
   const w = ways(h);
   const state = hostState(h);
@@ -267,6 +295,7 @@ function hostCard(h, i) {
   const stateTag = h.away
     ? tag(h.stateText)
     : tag(h.stateText, state === 'ok' ? 'ok' : state);
+  const haTag = haChip(h);
   const up = fmtUp(h.uptime);
   const sub = [
     `<span>${esc(h.role || '')}${h.os ? ` · ${esc(h.os)}` : ''}</span>`,
@@ -313,7 +342,7 @@ function hostCard(h, i) {
   return `<section class="panel clip fl-host${h.online ? '' : ' fl-stale'}" data-host="${esc(h.id)}" style="--i:${i}">
     <div class="fl-hh">
       <div class="fl-who"><span class="sic">${ic(hostIcon(h), '')}</span>
-        <div><div class="sname fl-name">${esc(h.name)}${osTag}${stateTag}</div><div class="fl-sub">${sub}</div></div></div>
+        <div><div class="sname fl-name">${esc(h.name)}${osTag}${stateTag}${haTag}</div><div class="fl-sub">${sub}</div></div></div>
       ${acts}
     </div>
     ${confirm}${rebootNote}${why}
@@ -342,6 +371,7 @@ function hostDetails(h) {
     ${h.net ? kv('Network', `<span class="m">↓ ${fmtB(h.net.rx)}/s · ↑ ${fmtB(h.net.tx)}/s</span>`) : ''}
     ${fin(h.latencyMs) ? kv('Round trip', `<span class="m">${rnd(h.latencyMs)} ms</span> from pavilion${h.latencyState === 'ok' && h.latencyMs >= 100 ? ' · normal for this machine' : ''}`) : ''}
     ${h.lid ? kv('Lid', esc(h.lid)) : ''}
+    ${h.pressure ? kv('Stalled (1 min)', `<span class="m">CPU ${rnd(h.pressure.cpu ?? 0)}% · memory ${rnd(h.pressure.mem ?? 0)}% · I/O ${rnd(h.pressure.io ?? 0)}%</span>`) : ''}
     ${h.battery ? kv('Battery', `<span class="m">${h.battery.pct}%</span> ${esc(h.battery.state || '')}${fin(h.battery.health) ? ` · health ${h.battery.health}%` : ''}${fin(h.battery.watts) ? ` · ${h.battery.watts} W` : ''}`) : ''}
     ${(h.links || []).length ? kv('Links', h.links.map((l) => `<a class="fl-link" href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)}${ic('i-external')}</a>`).join(' ')) : ''}
   </dl>`;
@@ -373,7 +403,7 @@ function hostDetails(h) {
   return `<div class="fl-det">
     <div class="fl-det-grid"><div class="fl-det-sec"><h3>About</h3>${facts}${muted}</div>
       <div class="fl-det-sec"><h3>Storage</h3>${fs || '<div class="fl-fs-meta">This host does not report storage.</div>'}${drives}${gpus ? `<h3>Graphics</h3>${gpus}` : ''}</div></div>
-    ${pend}${procs}${logs}</div>`;
+    ${haDetails(h)}${pend}${procs}${logs}</div>`;
 }
 
 function svcGroup(h) {
@@ -383,6 +413,7 @@ function svcGroup(h) {
   if (!list.length) return '';
   const down = list.filter((s) => s.ok === false && !s.muted);
   const quiet = list.filter((s) => s.ok === false && s.muted);
+  const standby = list.filter((s) => s.standby);
   const open = S.open[h.id] ?? down.length > 0;
   const canRestart = h.capabilities?.actions && h.online;
   const rows = list.map((s) => {
@@ -394,17 +425,19 @@ function svcGroup(h) {
       : s.ok === false
         ? (s.downSince ? `stopped ${ago(s.downSince)}` : (s.detail || 'stopped'))
         : (s.detail || '');
-    return `<div class="fl-svc${s.ok === false && !off ? ' bad' : ''}${off ? ' muted' : ''}">
-      <span class="dot ${off ? '' : s.ok === false ? (s.unknown ? 'warn' : 'err') : 'ok'}"></span>
+    // A standby node's singletons are stopped on purpose (console HA): never offer a restart,
+    // starting one there would run it on both nodes at once.
+    return `<div class="fl-svc${s.ok === false && !off ? ' bad' : ''}${off || s.standby ? ' muted' : ''}">
+      <span class="dot ${off || s.standby ? '' : s.ok === false ? (s.unknown ? 'warn' : 'err') : 'ok'}"></span>
       <span class="fl-svc-n">${esc(s.name)}</span>
       <span class="fl-svc-d m">${esc(detail)}</span>
       <span class="fl-svc-m m">${esc(mem)}</span>
-      ${canRestart ? `<button class="btn sm ghost fl-rs" data-act="restart" data-host="${esc(h.id)}" data-svc="${esc(s.id)}" ${r === 'busy' ? 'aria-busy="true"' : ''}>${r === 'armed' ? 'Confirm' : r === 'busy' ? 'Restarting…' : `${ic('i-restart')}<span>Restart</span>`}</button>` : '<span></span>'}
+      ${canRestart && !s.standby ? `<button class="btn sm ghost fl-rs" data-act="restart" data-host="${esc(h.id)}" data-svc="${esc(s.id)}" ${r === 'busy' ? 'aria-busy="true"' : ''}>${r === 'armed' ? 'Confirm' : r === 'busy' ? 'Restarting…' : `${ic('i-restart')}<span>Restart</span>`}</button>` : '<span></span>'}
     </div>`;
   }).join('');
   return `<details class="panel clip fl-svcs" data-host="${esc(h.id)}" ${open ? 'open' : ''}>
     <summary><span class="dot ${down.length ? 'err' : h.away ? '' : 'ok'}"></span><b>${esc(h.name)}</b>
-      <span class="m fl-count">${down.length ? `${down.length} stopped · ` : ''}${list.length - down.length - quiet.length}/${list.length - quiet.length} running${quiet.length ? ` · ${quiet.length} muted` : ''}</span>
+      <span class="m fl-count">${down.length ? `${down.length} stopped · ` : ''}${list.length - down.length - quiet.length - standby.length}/${list.length - quiet.length - standby.length} running${standby.length ? ` · ${standby.length} standby` : ''}${quiet.length ? ` · ${quiet.length} muted` : ''}</span>
       ${h.away ? '<span class="tag">last known</span>' : ''}${ic('i-chevdown', 's fl-chev')}</summary>
     <div class="fl-svc-list">${rows}</div>
   </details>`;
@@ -465,7 +498,7 @@ function render() {
   const hosts = d.hosts || [];
   const dual = hosts.find((h) => (h.remote?.devices || []).length > 1);
   const sub = `${hosts.length} host${hosts.length === 1 ? '' : 's'} · ${d.online} up${dual ? ` · ${esc(dual.name)} boots Linux or Windows` : ''}`;
-  const services = hosts.filter((h) => !h.away).flatMap((h) => h.services || []);
+  const services = hosts.filter((h) => !h.away).flatMap((h) => h.services || []).filter((s) => !s.standby);
   const muted = services.filter((s) => s.ok === false && s.muted).length;
   const stopped = services.filter((s) => s.ok === false && !s.muted).length;
   const scrollY = root.closest('.main')?.scrollTop;
