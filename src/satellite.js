@@ -13,7 +13,8 @@
  *                     on a real machine)
  *   SATELLITE_PORT    default 8303
  *
- *   GET /api/host     the reading, in fleet's normalized host shape
+ *   GET /api/host     the reading, in fleet's normalized host shape (with `checks`, src/checks.js)
+ *   GET /api/checks   only the machine's "should be running" checks
  *   GET /health       { ok: true }
  *
  * Read only. It answers nothing else: no actions, no restarts, no logs.
@@ -22,6 +23,7 @@
 import http from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { probe, describe } from './adapters/local.js';
+import { machineChecks } from './checks.js';
 
 const TOKEN = process.env.SATELLITE_TOKEN || '';
 const BIND = process.env.SATELLITE_BIND || '127.0.0.1';
@@ -44,8 +46,8 @@ let last = null;
 let inflight = null;
 async function reading() {
   if (last && Date.now() - last.at < FRESH_MS) return last.v;
-  inflight ||= probe({ id: 'self', name: 'self', kind: 'satellite' })
-    .then((v) => { last = { at: Date.now(), v }; return v; })
+  inflight ||= Promise.all([probe({ id: 'self', name: 'self', kind: 'satellite' }), machineChecks().catch(() => null)])
+    .then(([v, ch]) => { if (ch) v.checks = ch.checks; last = { at: Date.now(), v }; return v; })
     .finally(() => { inflight = null; });
   return inflight;
 }
@@ -64,6 +66,9 @@ http.createServer(async (req, res) => {
   if (req.method !== 'GET') return send(res, 405, { error: 'read only' });
   if (!authorised(req)) return send(res, 401, { error: 'unauthorised' });
   if (p === '/health') return send(res, 200, { ok: true, reads: describe() });
+  if (p === '/api/checks') {
+    try { return send(res, 200, (await machineChecks()) || { checks: null }); } catch (e) { return send(res, 500, { error: e.message }); }
+  }
   if (p === '/api/host') {
     try { return send(res, 200, await reading()); } catch (e) { return send(res, 500, { error: e.message }); }
   }

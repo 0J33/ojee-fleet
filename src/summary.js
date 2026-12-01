@@ -52,6 +52,7 @@ export const ALERT_KINDS_MANIFEST = [
   { kind: 'fleet.ha-failover', label: 'Console failed over', description: 'The standby node is serving the console', severity: 'warn', channel: 'toast' },
   { kind: 'fleet.ha-unhealthy', label: 'Console node not ready', description: 'A console node cannot serve or take over', severity: 'warn', channel: 'inbox' },
   { kind: 'fleet.ha-agent', label: 'HA agent', description: 'The console HA agent is not answering, stuck, or on hold', severity: 'warn', channel: 'inbox' },
+  { kind: 'fleet.check', label: 'Should be running', description: 'Something on a machine\'s should-be-running list (a timer, a unit, a backup) is not', severity: 'warn', channel: 'inbox' },
   { kind: 'fleet.cpu-throttle', label: 'CPU throttled', description: 'The CPU throttled since the last sample', severity: 'warn', channel: 'off' },
 ].map((k) => ({ ...k, threshold: k.thresholds?.[0] || null }));
 

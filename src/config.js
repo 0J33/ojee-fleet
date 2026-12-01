@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { HYSTERESIS } from './normalize.js';
+import { HYSTERESIS, HYSTERESIS_BY_KIND } from './normalize.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_PATH = process.env.FLEET_CONFIG
@@ -66,6 +66,8 @@ export function loadConfig() {
         ...h,
         origin: process.env[`HOST_${key}_ORIGIN`] || h.origin,
         token: process.env[`HOST_${key}_TOKEN`] || h.token || '',
+        // A local host's "should be running" checks come from its own satellite (src/checks.js).
+        checksToken: process.env[`HOST_${key}_CHECKS_TOKEN`] || h.checksToken || process.env[`HOST_${key}_TOKEN`] || h.token || '',
         mute: envMute != null
           ? envMute.split(',').map((x) => x.trim()).filter(Boolean)
           : (h.mute || []),
@@ -111,6 +113,9 @@ export function loadConfig() {
     sustain: {
       ms: Number(process.env.FLEET_SUSTAIN_MS || raw.sustainMs || HYSTERESIS.ms),
       checks: Number(process.env.FLEET_SUSTAIN_CHECKS || raw.sustainChecks || HYSTERESIS.checks),
+      // The per-kind holds (unit-failed 30 min, pressure 15 min, checks 5 min). Without this the
+      // poller, handed an object that is not HYSTERESIS itself, applied none of them.
+      byKind: HYSTERESIS_BY_KIND,
     },
     notify: {
       // A Discord webhook, when one is configured. Kept out of the config

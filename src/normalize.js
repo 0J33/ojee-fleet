@@ -109,6 +109,8 @@ export const HYSTERESIS_BY_KIND = {
   'gpu-temp': { ms: LIMITS.heatHoldMs },
   'io-pressure': { ms: LIMITS.pressureHoldMs },
   'mem-pressure': { ms: LIMITS.pressureHoldMs },
+  // checks are read once a minute; a timer late by one run or a unit restarting is not news
+  check: { ms: 5 * 60_000 },
 };
 
 /** A host's effective limits: the defaults, then its config's `limits`. */
@@ -161,6 +163,7 @@ export const ALERT_KINDS = {
   'ha-unhealthy': 'a console node cannot serve the console',
   'ha-failover': 'the console is served by the standby node',
   'ha-no-primary': 'no node is serving the console',
+  check: 'something on the machine\'s should-be-running list is not',
 };
 
 /**
@@ -213,6 +216,12 @@ export function deriveAlerts(h, limits = LIMITS) {
   const swapPct = h.swap ? pct(h.swap.used, h.swap.total) : UNKNOWN;
   if (Number.isFinite(swapPct) && swapPct >= limits.swapPct) {
     add('swap', 'warn', `${h.name} is ${Math.round(swapPct)}% into swap`, 'something is over-committed');
+  }
+
+  for (const c of h.checks || []) {
+    if (c.ok !== false) continue;
+    out.push({ kind: 'check', severity: c.severity === 'err' ? 'err' : 'warn', blocking: !!c.critical, key: `check:${c.id}`,
+      text: `${c.label} on ${h.name}: ${c.detail || 'failing'}`, service: c.id });
   }
 
   const pr = h.pressure;

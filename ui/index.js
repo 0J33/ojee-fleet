@@ -270,6 +270,20 @@ function haChip(h) {
   return tag('Console not ready', 'warn');
 }
 
+/** The machine's "should be running" list (fleet src/checks.js), grouped. */
+function checksDetails(h) {
+  const list = h.checks || [];
+  if (!list.length) return '';
+  const groups = new Map();
+  for (const c of list) { const g = c.group || 'Checks'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); }
+  const bad = list.filter((c) => c.ok === false).length;
+  return `<div class="fl-det-sec"><h3>Should be running <span class="m">${bad ? `${bad} of ${list.length} failing` : `all ${list.length} ok`}</span></h3>
+    ${[...groups].map(([g, cs]) => `${groups.size > 1 ? `<div class="fl-fs-meta"><b>${esc(g)}</b></div>` : ''}${cs.map((c) => `<div class="fl-svc${c.ok === false ? ' bad' : ''}">
+      <span class="dot ${c.ok === false ? (c.severity === 'err' ? 'err' : 'warn') : c.ok ? 'ok' : ''}"></span>
+      <span class="fl-svc-n">${esc(c.label)}</span><span class="fl-svc-d m">${esc(c.detail || '')}</span><span></span><span></span></div>`).join('')}`).join('')}
+  </div>`;
+}
+
 function haDetails(h) {
   const a = h.ha;
   if (!a) return '';
@@ -403,7 +417,7 @@ function hostDetails(h) {
   return `<div class="fl-det">
     <div class="fl-det-grid"><div class="fl-det-sec"><h3>About</h3>${facts}${muted}</div>
       <div class="fl-det-sec"><h3>Storage</h3>${fs || '<div class="fl-fs-meta">This host does not report storage.</div>'}${drives}${gpus ? `<h3>Graphics</h3>${gpus}` : ''}</div></div>
-    ${haDetails(h)}${pend}${procs}${logs}</div>`;
+    ${haDetails(h)}${checksDetails(h)}${pend}${procs}${logs}</div>`;
 }
 
 function svcGroup(h) {

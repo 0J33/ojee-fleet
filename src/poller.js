@@ -32,6 +32,24 @@ import * as satelliteAdapter from './adapters/satellite.js';
 import * as mirrorAdapter from './adapters/mirror.js';
 import { fetchHa, markStandby, haAlerts } from './ha.js';
 
+/** A local host's checks from its satellite, at most once a minute. undefined = keep the last. */
+const checksAt = new Map();
+async function fetchChecks(host) {
+  const last = checksAt.get(host.id);
+  if (last && Date.now() - last.at < 55_000) return last.v;
+  try {
+    const r = await fetch(new URL('/api/checks', host.checksOrigin), {
+      headers: host.checksToken ? { authorization: `Bearer ${host.checksToken}` } : {}, signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) throw new Error(`${r.status}`);
+    const v = (await r.json()).checks || null;
+    checksAt.set(host.id, { at: Date.now(), v });
+    return v;
+  } catch {
+    return undefined;
+  }
+}
+
 const ADAPTERS = {
   teg: tegAdapter,
   agent: agentAdapter,
@@ -158,6 +176,13 @@ export class Poller extends EventEmitter {
       next.services = markStandby(next.services, next.ha);
     } else {
       next.ha = host.ha ? (prev?.ha ?? null) : undefined;
+    }
+
+    // "Should be running" checks: a satellite host sends them with its reading; a local one
+    // (fleet in a container cannot run systemctl) reads them from its own satellite.
+    if (host.checksOrigin && next.online) {
+      next.checks = await fetchChecks(host);
+      if (next.checks === undefined) next.checks = prev?.checks;
     }
 
     // How many polls in a row each service has been down, and since when.
